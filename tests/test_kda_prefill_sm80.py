@@ -193,6 +193,47 @@ def test_kda_prefill_sm80_varlen(cu, H, with_state, final_state):
         assert ht_k is None
 
 
+@pytest.mark.parametrize(
+    ("cu", "with_state"),
+    [
+        pytest.param(None, True, id="dense-T1024-init_state"),
+        pytest.param([0, 1024], True, id="cu[0,1024]-init_state"),
+    ],
+)
+def test_kda_prefill_sm80_cp(cu, with_state):
+    T, H = 1024, 1
+    if cu is not None:
+        cu_t = torch.tensor(cu, dtype=torch.int32, device="cuda")
+    else:
+        cu_t = None
+    q, k, v, g, beta, A_log, dt_bias, h0 = _make_inputs(1, T, H, with_state=with_state, n_state=1)
+
+    o_ref, ht_ref = torch_kda_prefill_ref(q, k, v, g, beta, A_log, dt_bias, initial_state=h0, cu_seqlens=cu_t)
+    kwargs = {"use_intracard_cp": True}
+    if cu_t is not None:
+        kwargs["cu_seqlens"] = cu_t
+        kwargs["cu_seqlens_cpu"] = cu_t.cpu()
+    with torch.no_grad():
+        o_k, ht_k = kda_prefill(
+            q,
+            k,
+            v,
+            g,
+            beta,
+            A_log=A_log,
+            dt_bias=dt_bias,
+            initial_state=h0,
+            output_final_state=True,
+            use_beta_sigmoid_in_kernel=True,
+            safe_gate=True,
+            lower_bound=-5.0,
+            **kwargs,
+        )
+
+    _assert_close("output", o_ref, o_k)
+    _assert_close("state", ht_ref, ht_k)
+
+
 def test_reference_single_token_matches_manual():
     """CPU self-check of the reference math/indexing (no kernel needed)."""
     torch.manual_seed(0)

@@ -129,10 +129,6 @@ class HopperChunkKDAFunction(torch.autograd.Function):
         is_sm80, fwd = _fwd_for_device(q.device)
         problem = fwd._validate_inputs(q, k, v, g, beta, A_log, dt_bias, initial_state, final_state, cu_seqlens, cu_seqlens_cpu)
         fwd._validate_launch_options(q, out, lower_bound, True)
-        if is_sm80:
-            if use_intracard_cp is CPMode.FORCE:
-                raise NotImplementedError("SM80 FlashKDA prefill does not support intracard CP.")
-            use_intracard_cp = CPMode.OFF
         plan = plan_prefill(
             fwd._seq_tiles_from_problem(problem),
             num_heads,
@@ -140,7 +136,10 @@ class HopperChunkKDAFunction(torch.autograd.Function):
             use_intracard_cp,
         )
         if not plan.trivial:
-            from cula.ops.kda.sm90.cp.driver import _run_cp
+            if is_sm80:
+                from cula.ops.kda.sm80.cp import _run_cp
+            else:
+                from cula.ops.kda.sm90.cp.driver import _run_cp
 
             _run_cp(
                 plan,
